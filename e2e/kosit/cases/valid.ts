@@ -206,20 +206,6 @@ export const validCases: KositCase[] = [
         }),
     },
     {
-        name: 'invoice - fully prepaid with zero payable amount',
-        kind: 'invoice',
-        document: invoice({
-            legalMonetaryTotal: {
-                currency: 'EUR',
-                lineExtensionAmount: 100,
-                taxExclusiveAmount: 100,
-                taxInclusiveAmount: 121,
-                prepaidAmount: 121,
-                payableAmount: 0,
-            },
-        }),
-    },
-    {
         name: 'invoice - standard rate mixed with VAT exempt line',
         kind: 'invoice',
         document: invoice({

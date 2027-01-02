@@ -1,8 +1,10 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { DOMParser } from '@xmldom/xmldom';
 import { describe, expect, it } from 'vitest';
 import { KositValidationMessage, PeppolToolkit } from '../../src';
-import { KositCase } from './cases/helpers';
+import { zeroTotalCases } from '../../tests/fixtures/zero-totals';
+import { creditNote, invoice, KositCase, line } from './cases/helpers';
 import { validCases } from './cases/valid';
 import { invalidCases } from './cases/invalid';
 
@@ -39,14 +41,14 @@ async function run(testCase: KositCase) {
     writeFileSync(join(outputDir, `${slug}.xml`), xml);
     writeFileSync(join(outputDir, `${slug}.report.xml`), result.rawXml);
 
-    return result;
+    return { result, xml };
 }
 
 describe('KoSIT validation - documents that must be accepted', () => {
     it.each(validCases.map((c) => [c.name, c] as const))(
         '%s',
         async (_name, testCase) => {
-            const result = await run(testCase);
+            const { result } = await run(testCase);
 
             expect(describeMessages(result.errors)).toEqual([]);
             expect(result.valid).toBe(true);
@@ -54,11 +56,51 @@ describe('KoSIT validation - documents that must be accepted', () => {
     );
 });
 
+describe.each(['invoice', 'credit note'])(
+    'KoSIT validation - %s monetary totals',
+    (kind) => {
+        it.each(zeroTotalCases)('$name', async (scenario) => {
+            const name = `${kind} - ${scenario.name}`;
+            const item = line('1', 1, 100, 'S', 21, scenario.line);
+            const { result, xml } = await run(
+                kind === 'invoice'
+                    ? {
+                          name,
+                          kind: 'invoice',
+                          document: invoice({
+                              ...scenario.fields,
+                              invoiceLines: [item],
+                          }),
+                      }
+                    : {
+                          name,
+                          kind: 'creditNote',
+                          document: creditNote({
+                              ...scenario.fields,
+                              creditNoteLines: [item],
+                          }),
+                      }
+            );
+
+            expect(describeMessages(result.errors)).toEqual([]);
+            expect(result.valid).toBe(true);
+            // KoSIT accepts optional zero amounts whether present or omitted.
+            const doc = new DOMParser().parseFromString(xml, 'application/xml');
+            const [total] = doc.getElementsByTagName('cac:LegalMonetaryTotal');
+            expect(total).toBeDefined();
+            const zeros = Array.from(total.children)
+                .filter((element) => Number(element.textContent) === 0)
+                .map((element) => element.localName);
+            expect(zeros).toEqual(scenario.zeroElements);
+        });
+    }
+);
+
 describe('KoSIT validation - documents that must be rejected', () => {
     it.each(invalidCases.map((c) => [c.name, c] as const))(
         '%s',
         async (_name, testCase) => {
-            const result = await run(testCase);
+            const { result } = await run(testCase);
 
             expect(result.valid).toBe(false);
             for (const expected of testCase.expectedErrors ?? []) {

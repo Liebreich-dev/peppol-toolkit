@@ -8,6 +8,7 @@ import {
     line,
 } from './helpers';
 import { CreditNote, Invoice } from '../../../src';
+import { zeroDocumentAdjustments } from '../../../tests/fixtures/zero-totals';
 
 const base = invoice();
 
@@ -262,6 +263,33 @@ export const invalidCases: KositCase[] = [
     },
 
     // --- Allowances / charges ---------------------------------------------
+    ...[
+        { element: 'AllowanceTotalAmount', rule: 'BR-CO-11' },
+        { element: 'ChargeTotalAmount', rule: 'BR-CO-12' },
+    ].flatMap<KositCase>(({ element, rule }) => {
+        const missingTotal = {
+            expectedErrors: [rule],
+            mutateXml: (xml: string) =>
+                xml.replace(
+                    `<cbc:${element} currencyID="EUR">0.00</cbc:${element}>`,
+                    ''
+                ),
+        };
+        return [
+            {
+                name: `invoice - missing zero ${element}`,
+                kind: 'invoice',
+                document: invoice(zeroDocumentAdjustments),
+                ...missingTotal,
+            },
+            {
+                name: `credit note - missing zero ${element}`,
+                kind: 'creditNote',
+                document: creditNote(zeroDocumentAdjustments),
+                ...missingTotal,
+            },
+        ];
+    }),
     {
         name: 'invoice - document allowance without reason',
         kind: 'invoice',
