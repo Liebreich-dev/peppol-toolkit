@@ -42,11 +42,12 @@ for (const profile of ['Peppol', 'En16931'] as const) {
             example: exampleInvoice,
             line: exampleInvoice.invoiceLines[0],
             schema: profile === 'Peppol' ? invoiceSchema : en16931InvoiceSchema,
-            build: (fields: object) =>
-                toolkit[`invoiceTo${profile}UBL`]({
-                    ...exampleInvoice,
-                    ...fields,
-                }),
+            build: (fields: object) => {
+                const document = { ...exampleInvoice, ...fields };
+                return profile === 'Peppol'
+                    ? toolkit.invoiceToPeppolUBL(document)
+                    : toolkit.invoiceToEn16931UBL(document);
+            },
             parse: (xml: string) =>
                 profile === 'Peppol'
                     ? toolkit.peppolUBLToInvoice(xml)
@@ -60,11 +61,12 @@ for (const profile of ['Peppol', 'En16931'] as const) {
                 profile === 'Peppol'
                     ? creditNoteSchema
                     : en16931CreditNoteSchema,
-            build: (fields: object) =>
-                toolkit[`creditNoteTo${profile}UBL`]({
-                    ...exampleCreditNote,
-                    ...fields,
-                }),
+            build: (fields: object) => {
+                const document = { ...exampleCreditNote, ...fields };
+                return profile === 'Peppol'
+                    ? toolkit.creditNoteToPeppolUBL(document)
+                    : toolkit.creditNoteToEn16931UBL(document);
+            },
             parse: (xml: string) =>
                 profile === 'Peppol'
                     ? toolkit.peppolUBLToCreditNote(xml)

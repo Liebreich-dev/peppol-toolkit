@@ -1,15 +1,31 @@
+import {
+    DOMParser,
+    XMLSerializer,
+    type Document,
+    type Element,
+} from '@xmldom/xmldom';
 import { describe, expect, it } from 'vitest';
 import { PeppolToolkit } from '../../src';
 import { creditNote, invoice } from './cases/helpers';
 
 const toolkit = new PeppolToolkit();
-const endpoints = {
-    Peppol: process.env.KOSIT_ENDPOINT ?? 'http://localhost:8081/',
-    En16931: process.env.KOSIT_EN16931_ENDPOINT,
-};
+const profiles = [
+    {
+        name: 'Peppol',
+        endpoint: process.env.KOSIT_ENDPOINT ?? 'http://localhost:8081/',
+        buildInvoice: toolkit.invoiceToPeppolUBL.bind(toolkit),
+        buildCreditNote: toolkit.creditNoteToPeppolUBL.bind(toolkit),
+    },
+    {
+        name: 'En16931',
+        endpoint: process.env.KOSIT_EN16931_ENDPOINT,
+        buildInvoice: toolkit.invoiceToEn16931UBL.bind(toolkit),
+        buildCreditNote: toolkit.creditNoteToEn16931UBL.bind(toolkit),
+    },
+] as const;
 
 function generate(
-    profile: keyof typeof endpoints,
+    profile: (typeof profiles)[number],
     kind: 'invoice' | 'creditNote',
     year = '2024'
 ) {
@@ -38,85 +54,131 @@ function generate(
         ],
     };
     return kind === 'invoice'
-        ? toolkit[`invoiceTo${profile}UBL`](
-              invoice({ ...fields, dueDate: `${year}-03-31` })
-          )
-        : toolkit[`creditNoteTo${profile}UBL`](
+        ? profile.buildInvoice(invoice({ ...fields, dueDate: `${year}-03-31` }))
+        : profile.buildCreditNote(
               creditNote({ ...fields, billingReference: undefined })
           );
 }
 
-// Mutate one field at a time after generation to exercise the validator independently of the builder.
-const mutations = [
-    [
-        'impossible issue date',
-        '2024-03-15',
-        '2025-02-29',
-        'cvc-datatype-valid.1.2.1',
-    ],
-    ['year zero', '2024-03-15', '0000-03-15', 'cvc-datatype-valid.1.2.1'],
-    ['blank document ID', 'DOC-46', ' ', 'BR-02'],
-    [
-        'missing type code',
-        /<cbc:(Invoice|CreditNote)TypeCode>\d+<\/cbc:\1TypeCode>/,
-        '',
-        'BR-04',
-    ],
-    [
-        'missing currency',
-        '<cbc:DocumentCurrencyCode>EUR</cbc:DocumentCurrencyCode>',
-        '',
-        'BR-05',
-    ],
-    [
-        'empty document period',
-        /<cac:InvoicePeriod>[\s\S]*?<\/cac:InvoicePeriod>/,
-        '<cac:InvoicePeriod/>',
-        'BR-CO-19',
-    ],
-    [
-        'empty line period',
-        '<cac:Item>',
-        '<cac:InvoicePeriod/><cac:Item>',
-        'BR-CO-20',
-    ],
-    [
-        'empty attachment',
-        /<cac:Attachment>[\s\S]*?<\/cac:Attachment>/,
-        '<cac:Attachment/>',
-        'PEPPOL-EN16931-R008',
-    ],
-    ['blank embedded document', 'aGVsbG8=', ' ', 'PEPPOL-EN16931-R008'],
-    [
-        'missing MIME code',
-        ' mimeCode="application/pdf"',
-        '',
-        'cvc-complex-type.4',
-    ],
-    ['empty MIME code', 'application/pdf', '', 'BR-CL-24'],
-    ['unsupported MIME code', 'application/pdf', 'text/plain', 'BR-CL-24'],
-    ['missing filename', ' filename="doc.pdf"', '', 'UBL-DT-07'],
-    ['blank URI', 'https://example.com/doc.pdf', ' ', 'PEPPOL-EN16931-R008'],
-] as const;
+function element(doc: Document, tag: string) {
+    const [node] = doc.getElementsByTagName(tag);
+    if (!node) throw new Error(`Missing ${tag} in the test document`);
+    return node;
+}
 
-for (const profile of ['Peppol', 'En16931'] as const) {
-    const endpoint = endpoints[profile];
-    const cases = mutations.filter(
-        ([, , , rule]) => profile === 'Peppol' || !rule.startsWith('PEPPOL-')
+function removeElement(node: Element) {
+    if (!node.parentNode) throw new Error('Expected an attached XML element');
+    node.parentNode.removeChild(node);
+}
+
+function setText(value: string) {
+    return (node: Element) => {
+        node.textContent = value;
+    };
+}
+
+function addEmptyLinePeriod(item: Element) {
+    if (!item.ownerDocument || !item.parentNode) {
+        throw new Error('Expected an item in the test document');
+    }
+    const period = item.ownerDocument.createElementNS(
+        item.namespaceURI,
+        'cac:InvoicePeriod'
     );
+    item.parentNode.insertBefore(period, item);
+}
+
+// Mutate one field after generation so the validator sees inputs the builder rejects.
+const binary = 'cbc:EmbeddedDocumentBinaryObject';
+const emptyElementRule = 'PEPPOL-EN16931-R008';
+type Mutation = [
+    name: string,
+    tag: string,
+    edit: (node: Element) => void,
+    rule: string,
+];
+
+function invalidCases(kind: 'invoice' | 'creditNote'): Mutation[] {
+    const typeCode =
+        kind === 'invoice' ? 'cbc:InvoiceTypeCode' : 'cbc:CreditNoteTypeCode';
+    return [
+        [
+            'impossible issue date',
+            'cbc:IssueDate',
+            setText('2025-02-29'),
+            'cvc-datatype-valid.1.2.1',
+        ],
+        [
+            'year zero',
+            'cbc:IssueDate',
+            setText('0000-03-15'),
+            'cvc-datatype-valid.1.2.1',
+        ],
+        ['blank document ID', 'cbc:ID', setText(' '), 'BR-02'],
+        ['missing type code', typeCode, removeElement, 'BR-04'],
+        [
+            'missing currency',
+            'cbc:DocumentCurrencyCode',
+            removeElement,
+            'BR-05',
+        ],
+        ['empty document period', 'cac:InvoicePeriod', setText(''), 'BR-CO-19'],
+        ['empty line period', 'cac:Item', addEmptyLinePeriod, 'BR-CO-20'],
+        ['empty attachment', 'cac:Attachment', setText(''), emptyElementRule],
+        ['blank embedded document', binary, setText(' '), emptyElementRule],
+        [
+            'missing MIME code',
+            binary,
+            (node) => node.removeAttribute('mimeCode'),
+            'cvc-complex-type.4',
+        ],
+        [
+            'empty MIME code',
+            binary,
+            (node) => node.setAttribute('mimeCode', ''),
+            'BR-CL-24',
+        ],
+        [
+            'unsupported MIME code',
+            binary,
+            (node) => node.setAttribute('mimeCode', 'text/plain'),
+            'BR-CL-24',
+        ],
+        [
+            'missing filename',
+            binary,
+            (node) => node.removeAttribute('filename'),
+            'UBL-DT-07',
+        ],
+        ['blank URI', 'cbc:URI', setText(' '), emptyElementRule],
+    ];
+}
+
+for (const profile of profiles) {
+    const { name, endpoint } = profile;
     describe.each(['invoice', 'creditNote'] as const)(
-        `KoSIT - ${profile} %s builder validation`,
+        `KoSIT - ${name} %s builder validation`,
         (kind) => {
+            const cases = invalidCases(kind).filter(
+                ([, , , rule]) =>
+                    name === 'Peppol' || !rule.startsWith('PEPPOL-')
+            );
             it.skipIf(!endpoint).each(['2024', '0004'])(
                 'accepts a leap-day period and both attachment types in %s',
                 async (year) => {
                     const xml = generate(profile, kind, year);
-                    expect(xml).toContain(
-                        `<cbc:EndDate>${year}-02-29</cbc:EndDate>`
+                    const doc = new DOMParser().parseFromString(
+                        xml,
+                        'application/xml'
                     );
-                    expect(xml).toContain('filename="doc.pdf"');
-                    expect(xml).toContain(
-                        '<cbc:URI>https://example.com/doc.pdf</cbc:URI>'
+                    expect(element(doc, 'cbc:EndDate').textContent).toBe(
+                        `${year}-02-29`
+                    );
+                    expect(element(doc, binary).getAttribute('filename')).toBe(
+                        'doc.pdf'
+                    );
+                    expect(element(doc, 'cbc:URI').textContent).toBe(
+                        'https://example.com/doc.pdf'
                     );
                     const result = await toolkit.validateWithKosit(xml, {
                         endpoint,
@@ -128,10 +190,16 @@ for (const profile of ['Peppol', 'En16931'] as const) {
 
             it.skipIf(!endpoint).each(cases)(
                 'rejects %s',
-                async (_name, from, to, rule) => {
-                    const xml = generate(profile, kind);
-                    const invalid = xml.replace(from, to);
-                    expect(invalid).not.toBe(xml);
+                async (_name, tag, edit, rule) => {
+                    const doc = new DOMParser().parseFromString(
+                        generate(profile, kind),
+                        'application/xml'
+                    );
+                    const serializer = new XMLSerializer();
+                    const original = serializer.serializeToString(doc);
+                    edit(element(doc, tag));
+                    const invalid = serializer.serializeToString(doc);
+                    expect(invalid).not.toBe(original);
                     const result = await toolkit.validateWithKosit(invalid, {
                         endpoint,
                     });

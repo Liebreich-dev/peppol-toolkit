@@ -419,10 +419,7 @@ export class DocumentParser {
         if (!refs || refs.length === 0) return undefined;
         return refs.map((ref) => {
             const r = ref as Record<string, unknown>;
-            const docRef = r['cac:InvoiceDocumentReference'] as Record<
-                string,
-                unknown
-            >;
+            const docRef = getUblChild(r, 'cac:InvoiceDocumentReference');
             return {
                 invoiceDocReference: {
                     id: this.__str(docRef?.['cbc:ID'])!,

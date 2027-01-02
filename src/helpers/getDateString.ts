@@ -36,7 +36,7 @@ export function isValidIsoDateString(value: string): boolean {
  * Get a date string from a Date object or a string
  * @param date
  */
-export default function getDateString(date: Date | string) {
+export default function getDateString(date: Date | string | null | undefined) {
     if (typeof date === 'string') {
         if (!isValidIsoDateString(date)) {
             throw new RangeError(
@@ -46,7 +46,11 @@ export default function getDateString(date: Date | string) {
         return date;
     }
 
-    if (typeof date?.getTime !== 'function') {
+    if (
+        date === undefined ||
+        date === null ||
+        typeof date.getTime !== 'function'
+    ) {
         throw new TypeError('Expected a Date object or a YYYY-MM-DD string');
     }
     if (Number.isNaN(date.getTime())) {
