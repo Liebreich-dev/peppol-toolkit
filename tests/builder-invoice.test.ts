@@ -119,6 +119,40 @@ describe('Invoices Builder', () => {
         expect(invoiceXML).not.toContain('<cbc:PayableRoundingAmount');
     });
 
+    it('should preserve a zero document allowance total (BR-CO-11) and ignore line charges', () => {
+        const xml = toolkit.invoiceToPeppolUBL({
+            ...basicInvoice,
+            allowanceCharge: [
+                {
+                    chargeIndicator: false,
+                    reason: 'Discount',
+                    amount: 0,
+                    taxCategory: { categoryCode: 'S', percent: 21 },
+                },
+            ],
+            invoiceLines: [
+                {
+                    ...basicInvoice.invoiceLines[0],
+                    allowanceCharge: [
+                        { chargeIndicator: true, reason: 'Freight', amount: 0 },
+                    ],
+                },
+            ],
+            legalMonetaryTotal: {
+                ...basicInvoice.legalMonetaryTotal,
+                allowanceTotalAmount: 0,
+                chargeTotalAmount: 0,
+            },
+        });
+
+        expect(xml).toContain(
+            '<cbc:AllowanceTotalAmount currencyID="EUR">0.00</cbc:AllowanceTotalAmount>'
+        );
+        expect(xml).not.toContain('<cbc:ChargeTotalAmount');
+        const { legalMonetaryTotal } = toolkit.peppolUBLToInvoice(xml);
+        expect(legalMonetaryTotal.allowanceTotalAmount).toBe(0);
+    });
+
     it('should include all mandatory zero amounts in LegalMonetaryTotal and round-trip cleanly', () => {
         const zeroInvoice = {
             ...basicInvoice,

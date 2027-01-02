@@ -102,6 +102,30 @@ describe('Creditnote Builder', () => {
         expect(creditNoteXML).not.toContain('<cbc:PayableRoundingAmount');
     });
 
+    it('should preserve a zero document charge total (BR-CO-12) when charges cancel out', () => {
+        const xml = toolkit.creditNoteToPeppolUBL({
+            ...basicCreditNote,
+            allowanceCharge: [5, -5].map((amount) => ({
+                chargeIndicator: true,
+                reason: 'Freight adjustment',
+                amount,
+                taxCategory: { categoryCode: 'S', percent: 21 },
+            })),
+            legalMonetaryTotal: {
+                ...basicCreditNote.legalMonetaryTotal,
+                allowanceTotalAmount: 0,
+                chargeTotalAmount: 0,
+            },
+        });
+
+        expect(xml).toContain(
+            '<cbc:ChargeTotalAmount currencyID="EUR">0.00</cbc:ChargeTotalAmount>'
+        );
+        expect(xml).not.toContain('<cbc:AllowanceTotalAmount');
+        const { legalMonetaryTotal } = toolkit.peppolUBLToCreditNote(xml);
+        expect(legalMonetaryTotal.chargeTotalAmount).toBe(0);
+    });
+
     it('should include all mandatory zero amounts in LegalMonetaryTotal and round-trip cleanly', () => {
         const zeroCreditNote = {
             ...basicCreditNote,

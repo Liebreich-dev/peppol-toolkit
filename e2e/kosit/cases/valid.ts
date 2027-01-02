@@ -150,6 +150,31 @@ export const validCases: KositCase[] = [
         }),
     },
     {
+        name: 'invoice - zero document allowance and charge totals (BR-CO-11 and BR-CO-12)',
+        kind: 'invoice',
+        document: invoice({
+            allowanceCharge: [
+                {
+                    chargeIndicator: false,
+                    reason: 'Discount',
+                    amount: 0,
+                    taxCategory: { categoryCode: 'S', percent: 21 },
+                },
+                {
+                    chargeIndicator: true,
+                    reason: 'Freight',
+                    amount: 0,
+                    taxCategory: { categoryCode: 'S', percent: 21 },
+                },
+            ],
+            legalMonetaryTotal: {
+                ...invoice().legalMonetaryTotal,
+                allowanceTotalAmount: 0,
+                chargeTotalAmount: 0,
+            },
+        }),
+    },
+    {
         name: 'invoice - line level allowance and price discount',
         kind: 'invoice',
         document: invoice({
