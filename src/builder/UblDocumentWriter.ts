@@ -7,41 +7,45 @@ import {
     En16931Invoice,
     en16931PartySchema,
 } from '../documents';
+import { attachmentSchema } from '../documents/common/Attachment';
 import XMLAttributes from '../helpers/XMLAttributes';
 import getDateString from '../helpers/getDateString';
 import { z } from 'zod';
 import { isNullish } from '../helpers/isNullish';
 import { formatAmount } from '../helpers/formatAmount';
 
-function buildEmbeddedBinaryObject(
+function optionalDate(value: Date | string | undefined) {
+    return value === undefined ? undefined : getDateString(value);
+}
+
+function buildAttachment(
     refId: string,
-    attachment: NonNullable<
-        NonNullable<
-            En16931Invoice['additionalDocumentReference']
-        >[number]['attachment']
-    >
+    attachment: z.infer<typeof attachmentSchema>
 ) {
-    if (!attachment.embeddedDocumentBinaryObject) {
-        return {};
-    }
-    if (!attachment.mimeCode || attachment.mimeCode.trim() === '') {
+    const result = attachmentSchema.safeParse(attachment);
+    if (!result.success) {
         throw new TypeError(
-            `Missing required mimeCode for embedded attachment in additionalDocumentReference "${refId}" (EN 16931 BR-CL-24)`
+            `${result.error.issues[0].message} in additionalDocumentReference "${refId}"`
         );
     }
-    if (!attachment.filename || attachment.filename.trim() === '') {
-        throw new TypeError(
-            `Missing required filename for embedded attachment in additionalDocumentReference "${refId}"`
-        );
-    }
+    const {
+        embeddedDocumentBinaryObject,
+        mimeCode,
+        filename,
+        externalReference,
+    } = result.data;
     return {
-        'cbc:EmbeddedDocumentBinaryObject': {
-            '#text': attachment.embeddedDocumentBinaryObject,
-            ...XMLAttributes({
-                mimeCode: attachment.mimeCode,
-                filename: attachment.filename,
-            }),
-        },
+        'cbc:EmbeddedDocumentBinaryObject':
+            embeddedDocumentBinaryObject === undefined
+                ? undefined
+                : {
+                      '#text': embeddedDocumentBinaryObject,
+                      ...XMLAttributes({ mimeCode, filename }),
+                  },
+        'cac:ExternalReference':
+            externalReference === undefined
+                ? undefined
+                : { 'cbc:URI': externalReference },
     };
 }
 
@@ -98,12 +102,6 @@ export class UblDocumentWriter {
         );
     }
 
-    /**
-     * Helper function to generate the invoice in UBL format as an object
-     * @param invoice The invoice data
-     * @param identifiers The customization and profile identifiers of the document
-     * @returns The invoice in UBL format as an object
-     */
     private __assertRequiredHeaderFields(
         docType: 'invoice' | 'creditNote',
         id: unknown,
@@ -113,12 +111,19 @@ export class UblDocumentWriter {
         if (typeof id !== 'string' || id.trim() === '') {
             throw new TypeError(`Missing required ${docType}.ID (BT-1)`);
         }
-        if (typeof typeCode !== 'number' || Number.isNaN(typeCode)) {
+        if (!Number.isInteger(typeCode)) {
             const field =
                 docType === 'invoice'
                     ? 'invoiceTypeCode'
                     : 'creditNoteTypeCode';
-            throw new TypeError(`Missing required ${docType}.${field} (BT-3)`);
+            if (isNullish(typeCode)) {
+                throw new TypeError(
+                    `Missing required ${docType}.${field} (BT-3)`
+                );
+            }
+            throw new TypeError(
+                `Invalid ${docType}.${field} (BT-3), expected an integer`
+            );
         }
         if (typeof currencyCode !== 'string' || currencyCode.trim() === '') {
             throw new TypeError(
@@ -127,6 +132,12 @@ export class UblDocumentWriter {
         }
     }
 
+    /**
+     * Helper function to generate the invoice in UBL format as an object
+     * @param invoice The invoice data
+     * @param identifiers The customization and profile identifiers of the document
+     * @returns The invoice in UBL format as an object
+     */
     private __buildInvoice(
         invoice: En16931Invoice,
         identifiers: UblDocumentIdentifiers
@@ -154,22 +165,14 @@ export class UblDocumentWriter {
                 'cbc:ProfileID': identifiers.profileID,
                 'cbc:ID': invoice.ID,
                 'cbc:IssueDate': getDateString(invoice.issueDate),
-                'cbc:DueDate': invoice.dueDate
-                    ? getDateString(invoice.dueDate)
-                    : undefined,
+                'cbc:DueDate': optionalDate(invoice.dueDate),
                 'cbc:InvoiceTypeCode': invoice.invoiceTypeCode,
                 ...(invoice.note && invoice.note.length > 0
                     ? {
                           'cbc:Note': this.__buildNotes(invoice.note),
                       }
                     : {}),
-                ...(invoice.taxPointDate
-                    ? {
-                          'cbc:TaxPointDate': getDateString(
-                              invoice.taxPointDate
-                          ),
-                      }
-                    : {}),
+                'cbc:TaxPointDate': optionalDate(invoice.taxPointDate),
                 'cbc:DocumentCurrencyCode': invoice.documentCurrencyCode,
                 ...(invoice.taxCurrencyCode
                     ? {
@@ -207,14 +210,9 @@ export class UblDocumentWriter {
                               (ref) => ({
                                   'cac:InvoiceDocumentReference': {
                                       'cbc:ID': ref.invoiceDocReference.id,
-                                      ...(ref.invoiceDocReference.issueDate
-                                          ? {
-                                                'cbc:IssueDate': getDateString(
-                                                    ref.invoiceDocReference
-                                                        .issueDate
-                                                ),
-                                            }
-                                          : {}),
+                                      'cbc:IssueDate': optionalDate(
+                                          ref.invoiceDocReference.issueDate
+                                      ),
                                   },
                               })
                           ),
@@ -361,13 +359,7 @@ export class UblDocumentWriter {
                 'cbc:ProfileID': identifiers.profileID,
                 'cbc:ID': creditNote.ID,
                 'cbc:IssueDate': getDateString(creditNote.issueDate),
-                ...(creditNote.taxPointDate
-                    ? {
-                          'cbc:TaxPointDate': getDateString(
-                              creditNote.taxPointDate
-                          ),
-                      }
-                    : {}),
+                'cbc:TaxPointDate': optionalDate(creditNote.taxPointDate),
                 'cbc:CreditNoteTypeCode': creditNote.creditNoteTypeCode,
                 ...(creditNote.note && creditNote.note.length > 0
                     ? {
@@ -412,14 +404,9 @@ export class UblDocumentWriter {
                               creditNote.billingReference.map((ref) => ({
                                   'cac:InvoiceDocumentReference': {
                                       'cbc:ID': ref.invoiceDocReference.id,
-                                      ...(ref.invoiceDocReference.issueDate
-                                          ? {
-                                                'cbc:IssueDate': getDateString(
-                                                    ref.invoiceDocReference
-                                                        .issueDate
-                                                ),
-                                            }
-                                          : {}),
+                                      'cbc:IssueDate': optionalDate(
+                                          ref.invoiceDocReference.issueDate
+                                      ),
                                   },
                               })),
                       }
@@ -738,11 +725,7 @@ export class UblDocumentWriter {
                           ...XMLAttributes({ name: m.name }),
                       }
                     : m.code,
-                ...(m.paymentDueDate
-                    ? {
-                          'cbc:PaymentDueDate': getDateString(m.paymentDueDate),
-                      }
-                    : {}),
+                'cbc:PaymentDueDate': optionalDate(m.paymentDueDate),
                 'cbc:PaymentID': m.paymentId,
                 ...(cardAccount
                     ? {
@@ -991,28 +974,24 @@ export class UblDocumentWriter {
     private __buildInvoicePeriod(
         period: NonNullable<En16931Invoice['invoicePeriod']>
     ) {
+        const { startDate, endDate, descriptionCode } = period;
+        if (
+            startDate === undefined &&
+            endDate === undefined &&
+            !descriptionCode
+        ) {
+            throw new TypeError('invoicePeriod must not be empty');
+        }
         return {
-            ...(period.startDate
-                ? { 'cbc:StartDate': getDateString(period.startDate) }
-                : {}),
-            ...(period.endDate
-                ? { 'cbc:EndDate': getDateString(period.endDate) }
-                : {}),
-            ...(period.descriptionCode
-                ? { 'cbc:DescriptionCode': period.descriptionCode }
-                : {}),
+            'cbc:StartDate': optionalDate(startDate),
+            'cbc:EndDate': optionalDate(endDate),
+            'cbc:DescriptionCode': descriptionCode,
         };
     }
 
     private __buildDelivery(delivery: NonNullable<En16931Invoice['delivery']>) {
         return {
-            ...(delivery.actualDeliveryDate
-                ? {
-                      'cbc:ActualDeliveryDate': getDateString(
-                          delivery.actualDeliveryDate
-                      ),
-                  }
-                : {}),
+            'cbc:ActualDeliveryDate': optionalDate(delivery.actualDeliveryDate),
             ...(delivery.deliveryLocation
                 ? {
                       'cac:DeliveryLocation': {
@@ -1158,21 +1137,10 @@ export class UblDocumentWriter {
             ...(ref.documentDescription
                 ? { 'cbc:DocumentDescription': ref.documentDescription }
                 : {}),
-            ...(ref.attachment
-                ? {
-                      'cac:Attachment': {
-                          ...buildEmbeddedBinaryObject(ref.id, ref.attachment),
-                          ...(ref.attachment.externalReference
-                              ? {
-                                    'cac:ExternalReference': {
-                                        'cbc:URI':
-                                            ref.attachment.externalReference,
-                                    },
-                                }
-                              : {}),
-                      },
-                  }
-                : {}),
+            'cac:Attachment':
+                ref.attachment === undefined
+                    ? undefined
+                    : buildAttachment(ref.id, ref.attachment),
         };
     }
 
@@ -1223,26 +1191,12 @@ export class UblDocumentWriter {
             ...(line.accountingCost
                 ? { 'cbc:AccountingCost': line.accountingCost }
                 : {}),
-            ...(line.invoicePeriod
-                ? {
-                      'cac:InvoicePeriod': {
-                          ...(line.invoicePeriod.startDate
-                              ? {
-                                    'cbc:StartDate': getDateString(
-                                        line.invoicePeriod.startDate
-                                    ),
-                                }
-                              : {}),
-                          ...(line.invoicePeriod.endDate
-                              ? {
-                                    'cbc:EndDate': getDateString(
-                                        line.invoicePeriod.endDate
-                                    ),
-                                }
-                              : {}),
-                      },
-                  }
-                : {}),
+            'cac:InvoicePeriod': line.invoicePeriod
+                ? this.__buildInvoicePeriod({
+                      startDate: line.invoicePeriod.startDate,
+                      endDate: line.invoicePeriod.endDate,
+                  })
+                : undefined,
             ...(line.orderLineReference
                 ? {
                       'cac:OrderLineReference': {

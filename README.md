@@ -34,7 +34,17 @@ The `0.10` series aligns the code lists with **Peppol BIS Billing 3.0.21** (mand
 - **Currencies** (`CurrencyCodes`, `CurrencyCodeSchema`): `ANG` and `BGN` are removed, `XCG` and `CNH` are added.
 - **Credit note type codes** (`CreditNoteTypeCodes`, `CreditNoteTypeCodeSchema`): `261` (self-billed credit note) is removed. BIS Billing only allows `81`, `83`, `381`, `396` and `532` (`PEPPOL-EN16931-P0101`).
 
-Other changes in the `0.10` series:
+### Stricter invoice and credit note validation
+
+After `0.10.0-canary.0`, the Peppol and EN 16931 builders reject some inputs that previously produced XML. The public TypeScript field types stay the same. The Zod schemas and XML parsers also reject invalid dates, empty periods and incomplete attachments, so check incoming documents as well as the data you send.
+
+- **Headers.** Supply a nonblank `ID` and `documentCurrencyCode`, plus an integer `invoiceTypeCode` or `creditNoteTypeCode`. The credit note builder no longer substitutes `AUTOGENERATE`, `381` or `EUR`.
+- **Dates.** Pass a valid local `Date` or a calendar date such as `2024-02-29` in `YYYY-MM-DD` format (years `0001` through `9999`). Omit unused dates. Empty strings, timestamps and impossible dates are rejected. An invoice period needs a start date or an end date. A document-level period can also contain just a `descriptionCode`.
+- **Attachments.** Omit `attachment` when you have no file or link. For an embedded file, supply nonblank `embeddedDocumentBinaryObject` and `filename` values and a `mimeCode` allowed by [BR-CL-24](https://docs.peppol.eu/poacc/billing/3.0/rules/ubl-tc434/BR-CL-24/) (PDF, PNG, JPEG, CSV, XLSX or ODS). An external link only needs a nonblank `externalReference`.
+
+Builders throw `RangeError` for invalid dates and `TypeError` for missing header fields, empty periods or invalid attachments. Parsers report schema violations as `ZodError`. You can check inputs before building with the corresponding schema's `safeParse()` method.
+
+### Other changes in the `0.10` series
 
 - EN 16931 documents for invoices that do not travel over Peppol, e.g. B2C invoices (see [Generate an EN 16931 UBL document](#generate-an-en-16931-ubl-document-outside-peppol)).
 - `PEPPOL_BIS3_BILLING_WITH_RESPONSE_PROFILE_ID` (`urn:peppol:bis:billing_with_response`), the profile 02 added by BIS 3.0.21, to set as `profileID`. `PEPPOL_BIS3_CUSTOMIZATION_ID` and `PEPPOL_BIS3_PROFILE_ID` are exported as well.
@@ -590,11 +600,11 @@ The main class that provides invoice and credit note conversion functionality.
 
 #### Static Helpers
 
-| Helper                                                      | Description                                                                                                                                                      |
-| ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `PeppolToolkit.computeTotals(items: UBLLineItem[]): Totals` | Calculates line totals, the VAT breakdown per category code and rate (`vatBreakdown`), tax amounts (total and per rate) and grand total following EN 16931 rules |
-| `PeppolToolkit.getEASFromTaxId(taxId: string): EASCode \| undefined` | Returns the EAS scheme code for a country-prefixed VAT number, or `undefined` if unrecognized                                                                   |
-| `PeppolToolkit.detectUblProfile(xml: string): UblProfile`   | Returns `'peppol-bis3'`, `'en16931'` or `'unknown'` according to the `cbc:CustomizationID` of a UBL document                                                     |
+| Helper                                                               | Description                                                                                                                                                      |
+| -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PeppolToolkit.computeTotals(items: UBLLineItem[]): Totals`          | Calculates line totals, the VAT breakdown per category code and rate (`vatBreakdown`), tax amounts (total and per rate) and grand total following EN 16931 rules |
+| `PeppolToolkit.getEASFromTaxId(taxId: string): EASCode \| undefined` | Returns the EAS scheme code for a country-prefixed VAT number, or `undefined` if unrecognized                                                                    |
+| `PeppolToolkit.detectUblProfile(xml: string): UblProfile`            | Returns `'peppol-bis3'`, `'en16931'` or `'unknown'` according to the `cbc:CustomizationID` of a UBL document                                                     |
 
 ### `createToolkit()`
 

@@ -26,6 +26,11 @@ export const lineSchema = z.object({
             startDate: date.optional(),
             endDate: date.optional(),
         })
+        .refine(
+            ({ startDate, endDate }) =>
+                startDate !== undefined || endDate !== undefined,
+            'Line invoicePeriod requires a startDate or endDate'
+        )
         .optional(),
     orderLineReference: z.string().optional(),
     documentReference: z

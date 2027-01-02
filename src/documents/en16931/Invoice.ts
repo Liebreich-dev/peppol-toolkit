@@ -30,7 +30,7 @@ const billingReferenceSchema = z.object({
 export const en16931InvoiceSchema = z.object({
     customizationID: z.string().optional(),
     profileID: z.string().optional(),
-    ID: z.string().min(1),
+    ID: z.string().refine((id) => id.trim().length > 0, 'ID must not be blank'),
     issueDate: date,
     dueDate: date.optional(),
     invoiceTypeCode: En16931InvoiceTypeCodeSchema,

@@ -78,7 +78,7 @@ export class DocumentParser {
 
         return {
             ...this.__readCommonFields(inv),
-            dueDate: this.__str(inv['cbc:DueDate']),
+            dueDate: this.__text(inv['cbc:DueDate']),
             invoiceTypeCode: Number(inv['cbc:InvoiceTypeCode']),
             projectReference: this.__parseSimpleDocRef(
                 getUblChild(inv, 'cac:ProjectReference')
@@ -116,16 +116,14 @@ export class DocumentParser {
             ID: this.__str(fields['cbc:ID'])!,
             issueDate: this.__str(fields['cbc:IssueDate'])!,
             note: this.__parseNotes(fields['cbc:Note']),
-            taxPointDate: this.__str(fields['cbc:TaxPointDate']),
+            taxPointDate: this.__text(fields['cbc:TaxPointDate']),
             documentCurrencyCode: this.__str(
                 fields['cbc:DocumentCurrencyCode']
             )!,
             taxCurrencyCode: this.__str(fields['cbc:TaxCurrencyCode']),
             accountingCost: this.__str(fields['cbc:AccountingCost']),
             buyerReference: this.__str(fields['cbc:BuyerReference']),
-            invoicePeriod: this.__parseInvoicePeriod(
-                getUblChild(fields, 'cac:InvoicePeriod')
-            ),
+            invoicePeriod: this.__parseInvoicePeriod(fields),
             orderReference: this.__parseOrderReference(
                 getUblChild(fields, 'cac:OrderReference')
             ),
@@ -391,19 +389,17 @@ export class DocumentParser {
     }
 
     private __parseInvoicePeriod(
-        period: Record<string, unknown> | undefined
+        fields: Record<string, unknown>
     ): Invoice['invoicePeriod'] {
-        if (!period) return undefined;
+        if (fields['cac:InvoicePeriod'] === undefined) return undefined;
+        // An empty period must reach the schema, as must any explicit empty dates.
+        const period = getUblChild(fields, 'cac:InvoicePeriod') ?? {};
         return {
-            startDate: this.__str(period['cbc:StartDate']),
-            endDate: this.__str(period['cbc:EndDate']),
+            startDate: this.__text(period['cbc:StartDate']),
+            endDate: this.__text(period['cbc:EndDate']),
             descriptionCode: this.__str(
                 period['cbc:DescriptionCode']
-            ) as Invoice['invoicePeriod'] extends infer P
-                ? P extends { descriptionCode?: infer D }
-                    ? D
-                    : never
-                : never,
+            ) as NonNullable<Invoice['invoicePeriod']>['descriptionCode'],
         };
     }
 
@@ -430,7 +426,7 @@ export class DocumentParser {
             return {
                 invoiceDocReference: {
                     id: this.__str(docRef?.['cbc:ID'])!,
-                    issueDate: this.__str(docRef?.['cbc:IssueDate']),
+                    issueDate: this.__text(docRef?.['cbc:IssueDate']),
                 },
             };
         });
@@ -450,30 +446,38 @@ export class DocumentParser {
         return refs.map((ref) => {
             const r = ref as Record<string, unknown>;
             const idEl = r['cbc:ID'];
-            const attachment = r['cac:Attachment'] as
-                | Record<string, unknown>
-                | undefined;
-            const binaryObj = attachment?.['cbc:EmbeddedDocumentBinaryObject'];
-            const extRef = attachment?.['cac:ExternalReference'] as
-                | Record<string, unknown>
-                | undefined;
             return {
                 id: this.__text(idEl)!,
                 schemeID: this.__attr(idEl, 'schemeID'),
                 documentTypeCode: this.__str(r['cbc:DocumentTypeCode']),
                 documentDescription: this.__str(r['cbc:DocumentDescription']),
-                attachment: attachment
-                    ? {
-                          embeddedDocumentBinaryObject: this.__text(binaryObj),
-                          mimeCode: this.__attr(binaryObj, 'mimeCode'),
-                          filename: this.__attr(binaryObj, 'filename'),
-                          externalReference: extRef
-                              ? this.__str(extRef['cbc:URI'])
-                              : undefined,
-                      }
-                    : undefined,
+                attachment: this.__parseAttachment(r),
             };
         });
+    }
+
+    private __parseAttachment(ref: Record<string, unknown>) {
+        if (ref['cac:Attachment'] === undefined) return undefined;
+        const attachment = getUblChild(ref, 'cac:Attachment') ?? {};
+        const binary = attachment['cbc:EmbeddedDocumentBinaryObject'];
+        const external = getUblChild(attachment, 'cac:ExternalReference');
+
+        // A node with attributes but no text is an object. Preserve its empty
+        // payload so the schema can distinguish it from an absent attachment.
+        const content =
+            typeof binary === 'object' && binary !== null
+                ? ((binary as Record<string, unknown>)['#text'] ?? '')
+                : binary;
+
+        return {
+            embeddedDocumentBinaryObject: this.__text(content),
+            mimeCode: this.__attr(binary, 'mimeCode'),
+            filename: this.__attr(binary, 'filename'),
+            externalReference:
+                attachment['cac:ExternalReference'] === undefined
+                    ? undefined
+                    : (this.__text(external?.['cbc:URI']) ?? ''),
+        };
     }
 
     private __parseDelivery(
@@ -497,7 +501,7 @@ export class DocumentParser {
             | undefined;
 
         return {
-            actualDeliveryDate: this.__str(delivery['cbc:ActualDeliveryDate']),
+            actualDeliveryDate: this.__text(delivery['cbc:ActualDeliveryDate']),
             deliveryLocation: location
                 ? {
                       id: this.__text(location['cbc:ID']),
@@ -615,7 +619,7 @@ export class DocumentParser {
                         : never
                     : never,
                 name: this.__attr(pm['cbc:PaymentMeansCode'], 'name'),
-                paymentDueDate: this.__str(pm['cbc:PaymentDueDate']),
+                paymentDueDate: this.__text(pm['cbc:PaymentDueDate']),
                 paymentId: this.__str(pm['cbc:PaymentID']),
                 financialAccount: fa
                     ? {
@@ -797,20 +801,7 @@ export class DocumentParser {
                 'currencyID'
             ) as Invoice['invoiceLines'][number]['currency'],
             accountingCost: this.__str(l['cbc:AccountingCost']),
-            invoicePeriod: l['cac:InvoicePeriod']
-                ? {
-                      startDate: this.__str(
-                          (l['cac:InvoicePeriod'] as Record<string, unknown>)[
-                              'cbc:StartDate'
-                          ]
-                      ),
-                      endDate: this.__str(
-                          (l['cac:InvoicePeriod'] as Record<string, unknown>)[
-                              'cbc:EndDate'
-                          ]
-                      ),
-                  }
-                : undefined,
+            invoicePeriod: this.__parseInvoicePeriod(l),
             orderLineReference: l['cac:OrderLineReference']
                 ? this.__str(
                       (l['cac:OrderLineReference'] as Record<string, unknown>)[
