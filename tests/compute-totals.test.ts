@@ -6,6 +6,27 @@ const computePeppolTotals = PeppolToolkit.computeTotals;
 
 describe('computePeppolTotals', () => {
     describe('single item', () => {
+        it('keeps invoice totals independent of global Decimal settings', () => {
+            const { precision, rounding } = Decimal;
+            try {
+                Decimal.set({ precision: 5, rounding: Decimal.ROUND_DOWN });
+                const totals = computePeppolTotals([
+                    {
+                        price: new Decimal('12345.67'),
+                        quantity: 1,
+                        taxPercent: 21,
+                    },
+                ]);
+                expect(totals.baseAmount.toString()).toBe('12345.67');
+                expect(totals.taxAmount.toString()).toBe('2592.59');
+                expect(totals.totalAmount.toString()).toBe('14938.26');
+                expect(Decimal.precision).toBe(5);
+                expect(Decimal.rounding).toBe(Decimal.ROUND_DOWN);
+            } finally {
+                Decimal.set({ precision, rounding });
+            }
+        });
+
         it('computes correct totals for a simple item', () => {
             const { baseAmount, taxAmount, totalAmount } = computePeppolTotals([
                 { price: 10, quantity: 1, taxPercent: 21 },
@@ -21,6 +42,35 @@ describe('computePeppolTotals', () => {
             ]);
             expect(baseAmount.toString()).toBe('1.12');
         });
+
+        it('avoids double rounding just below the half-cent boundary', () => {
+            // The product is 1.00499999999999999998995, which rounds to 1.005 at 20 significant digits.
+            const totals = computePeppolTotals([
+                {
+                    price: '1.0050000001005',
+                    quantity: '0.9999999999',
+                    taxPercent: 21,
+                },
+            ]);
+            const [line] = totals.itemsWithLineExtensionAmount;
+            expect(line.lineExtensionAmount.toString()).toBe('1');
+            expect(totals.baseAmount.toString()).toBe('1');
+            expect(totals.taxAmount.toString()).toBe('0.21');
+            expect(totals.totalAmount.toString()).toBe('1.21');
+        });
+
+        it.each([1, -1])(
+            'rounds half-cent ties away from zero for quantity %i',
+            (quantity) => {
+                // 250.495 rounds to 250.50, then 21% VAT gives 52.605.
+                const totals = computePeppolTotals([
+                    { price: '250.495', quantity, taxPercent: 21 },
+                ]);
+                expect(totals.baseAmount.toNumber()).toBe(quantity * 250.5);
+                expect(totals.taxAmount.toNumber()).toBe(quantity * 52.61);
+                expect(totals.totalAmount.toNumber()).toBe(quantity * 303.11);
+            }
+        );
 
         it('rounds the tax amount to 2 decimal places (ROUND_HALF_UP)', () => {
             const { taxAmount } = computePeppolTotals([
