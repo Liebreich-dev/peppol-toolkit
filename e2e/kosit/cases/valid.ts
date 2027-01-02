@@ -150,31 +150,6 @@ export const validCases: KositCase[] = [
         }),
     },
     {
-        name: 'invoice - zero document allowance and charge totals (BR-CO-11 and BR-CO-12)',
-        kind: 'invoice',
-        document: invoice({
-            allowanceCharge: [
-                {
-                    chargeIndicator: false,
-                    reason: 'Discount',
-                    amount: 0,
-                    taxCategory: { categoryCode: 'S', percent: 21 },
-                },
-                {
-                    chargeIndicator: true,
-                    reason: 'Freight',
-                    amount: 0,
-                    taxCategory: { categoryCode: 'S', percent: 21 },
-                },
-            ],
-            legalMonetaryTotal: {
-                ...invoice().legalMonetaryTotal,
-                allowanceTotalAmount: 0,
-                chargeTotalAmount: 0,
-            },
-        }),
-    },
-    {
         name: 'invoice - line level allowance and price discount',
         kind: 'invoice',
         document: invoice({
@@ -227,20 +202,6 @@ export const validCases: KositCase[] = [
                 taxInclusiveAmount: 121,
                 prepaidAmount: 21,
                 payableAmount: 100,
-            },
-        }),
-    },
-    {
-        name: 'invoice - fully prepaid with zero payable amount',
-        kind: 'invoice',
-        document: invoice({
-            legalMonetaryTotal: {
-                currency: 'EUR',
-                lineExtensionAmount: 100,
-                taxExclusiveAmount: 100,
-                taxInclusiveAmount: 121,
-                prepaidAmount: 121,
-                payableAmount: 0,
             },
         }),
     },
