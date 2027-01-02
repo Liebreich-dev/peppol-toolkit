@@ -313,7 +313,8 @@ export class UblDocumentWriter {
                     : {}),
                 'cac:TaxTotal': this.__buildTaxTotal(invoice.taxTotal),
                 'cac:LegalMonetaryTotal': this.__buildMonetaryTotal(
-                    invoice.legalMonetaryTotal
+                    invoice.legalMonetaryTotal,
+                    invoice.allowanceCharge
                 ),
                 'cac:InvoiceLine': invoice.invoiceLines.map((line, i) =>
                     this.__buildLineItem(
@@ -501,7 +502,8 @@ export class UblDocumentWriter {
                     : {}),
                 'cac:TaxTotal': this.__buildTaxTotal(creditNote.taxTotal),
                 'cac:LegalMonetaryTotal': this.__buildMonetaryTotal(
-                    creditNote.legalMonetaryTotal
+                    creditNote.legalMonetaryTotal,
+                    creditNote.allowanceCharge
                 ),
                 'cac:CreditNoteLine': creditNote.creditNoteLines.map(
                     (line, i) =>
@@ -904,33 +906,43 @@ export class UblDocumentWriter {
         return `${sign}${digits.slice(0, -2)}.${digits.slice(-2)}`;
     }
 
-    private __buildMonetaryTotal(total: En16931Invoice['legalMonetaryTotal']) {
+    private __buildMonetaryTotal(
+        total: En16931Invoice['legalMonetaryTotal'],
+        allowanceCharge: En16931Invoice['allowanceCharge']
+    ) {
         const currency = total.currency;
         return {
             ...this.__buildAmount(
                 'LineExtensionAmount',
                 total.lineExtensionAmount,
-                total.lineExtensionAmountCurrency ?? currency
+                total.lineExtensionAmountCurrency ?? currency,
+                true
             ),
             ...this.__buildAmount(
                 'TaxExclusiveAmount',
                 total.taxExclusiveAmount,
-                total.taxExclusiveAmountCurrency ?? currency
+                total.taxExclusiveAmountCurrency ?? currency,
+                true
             ),
             ...this.__buildAmount(
                 'TaxInclusiveAmount',
                 total.taxInclusiveAmount,
-                total.taxInclusiveAmountCurrency ?? currency
+                total.taxInclusiveAmountCurrency ?? currency,
+                true
             ),
+            // BR-CO-11 and BR-CO-12 require the corresponding total even when
+            // the document-level allowances or charges sum to zero.
             ...this.__buildAmount(
                 'AllowanceTotalAmount',
                 total.allowanceTotalAmount,
-                total.allowanceTotalAmountCurrency ?? currency
+                total.allowanceTotalAmountCurrency ?? currency,
+                allowanceCharge?.some((ac) => !ac.chargeIndicator)
             ),
             ...this.__buildAmount(
                 'ChargeTotalAmount',
                 total.chargeTotalAmount,
-                total.chargeTotalAmountCurrency ?? currency
+                total.chargeTotalAmountCurrency ?? currency,
+                allowanceCharge?.some((ac) => ac.chargeIndicator)
             ),
             ...this.__buildAmount(
                 'PrepaidAmount',

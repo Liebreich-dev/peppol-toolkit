@@ -712,8 +712,8 @@ This toolkit supports the following PEPPOL BIS UBL invoice elements based on the
     - [x] TaxExclusiveAmount - Amount excluding tax
     - [x] TaxInclusiveAmount - Amount including tax
     - [x] PayableAmount - Final payable amount
-    - [x] AllowanceTotalAmount (optional)
-    - [x] ChargeTotalAmount (optional)
+    - [x] AllowanceTotalAmount (required for document-level allowances, even when the sum is zero, [BR-CO-11](https://docs.peppol.eu/poacc/billing/3.0/rules/ubl-tc434/BR-CO-11/))
+    - [x] ChargeTotalAmount (required for document-level charges, even when the sum is zero, [BR-CO-12](https://docs.peppol.eu/poacc/billing/3.0/rules/ubl-tc434/BR-CO-12/))
     - [x] PrepaidAmount (optional)
     - [x] PayableRoundingAmount (optional)
 
